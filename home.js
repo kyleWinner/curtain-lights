@@ -939,7 +939,7 @@ function renderGn(){
 // =====================================================================
 // Views
 // =====================================================================
-const VIEWS = ['home', 'lights', 'music', 'calendar', 'alexa'];
+const VIEWS = ['home', 'lights', 'music', 'calendar', 'alexa', 'dinner'];
 let view = null;
 const calMode = () => ls.get('home.calMode', false);
 const homeView = () => calMode() ? 'calendar' : 'home';
@@ -951,6 +951,7 @@ function go(v){
   $$('.backLbl').forEach(e => { e.textContent = calMode() ? 'Calendar' : 'Home'; });
   if(v === 'music') musicEnter();
   if(v === 'calendar') calEnter();
+  if(v === 'home') renderDinnerTile();
   closeSheets(); bump();
 }
 document.addEventListener('click', e => {
@@ -1424,6 +1425,154 @@ function lyrOpen(on){
   if(on){ LYR.key = LYR.cache.has(LYR.key) || LYR.loading ? LYR.key : null; lyrLoad(); lyrRender(); }
 }
 setInterval(() => { if(LYR.data && LYR.data.synced) lyrTick(false); }, 250);
+// =====================================================================
+// Dinner roulette: a list of meals on a coloured wheel. Spin, and it picks one.
+// =====================================================================
+const DN_DEFAULT = ['Pizza', 'Tacos', 'Curry', 'Pasta', 'Burgers', 'Stir fry', 'Fish & chips'];
+const DN_COLS = ['#ff6b6b', '#ffa94d', '#ffd43b', '#8ce99a', '#38d9a9', '#4dabf7', '#748ffc', '#b197fc', '#f783ac', '#ff922b'];
+const TAU = Math.PI * 2;
+let dnItems = ls.get('home.dinner.items', null) || DN_DEFAULT.slice();
+const DN = {rot: 0, spinning: false, win: -1, lastIdx: -1, audio: null, resetArm: 0};
+const dnSave = () => ls.set('home.dinner.items', dnItems);
+// Cycle the palette, but never give the last slice the same colour as the first (they touch).
+function dnColour(i, n){ let c = i % DN_COLS.length; if(n > 1 && i === n - 1 && c === 0) c = 4; return DN_COLS[c]; }
+const dnIndexAt = rot => { const n = dnItems.length; return n ? Math.floor((((-rot) % TAU + TAU) % TAU) / (TAU / n)) % n : -1; };
+function dnFit(ctx, text, max){
+  if(ctx.measureText(text).width <= max) return text;
+  let t = text; while(t.length > 1 && ctx.measureText(t + '…').width > max) t = t.slice(0, -1);
+  return t + '…';
+}
+function dnDraw(){
+  const cv = $('#dnCanvas'), size = $('#dnWheel').clientWidth;
+  if(!size) return;
+  const dpr = window.devicePixelRatio || 1, px = Math.round(size * dpr);
+  if(cv.width !== px){ cv.width = cv.height = px; cv.style.width = cv.style.height = size + 'px'; }
+  const ctx = cv.getContext('2d'), r = size / 2, n = dnItems.length;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0); ctx.clearRect(0, 0, size, size);
+  ctx.save(); ctx.translate(r, r);
+  if(!n){
+    ctx.beginPath(); ctx.arc(0, 0, r - 4, 0, TAU); ctx.fillStyle = '#232734'; ctx.fill();
+    ctx.restore(); return;
+  }
+  const seg = TAU / n, rim = Math.max(6, r * 0.035);
+  ctx.rotate(DN.rot);
+  for(let i = 0; i < n; i++){
+    const a0 = -Math.PI / 2 + i * seg, a1 = a0 + seg;
+    ctx.beginPath(); ctx.moveTo(0, 0); ctx.arc(0, 0, r - rim, a0, a1); ctx.closePath();
+    ctx.globalAlpha = DN.win >= 0 && DN.win !== i ? 0.38 : 1;
+    ctx.fillStyle = dnColour(i, n); ctx.fill();
+    ctx.globalAlpha = 1;
+    ctx.strokeStyle = 'rgba(10,12,18,.55)'; ctx.lineWidth = 2; ctx.stroke();
+    // label, reading outwards from the hub
+    ctx.save(); ctx.rotate(a0 + seg / 2);
+    const fs = Math.max(12, Math.min(r * 0.085, seg * r * 0.36));
+    ctx.font = `700 ${fs}px ${getComputedStyle(document.body).fontFamily}`;
+    ctx.fillStyle = DN.win >= 0 && DN.win !== i ? 'rgba(20,22,30,.55)' : '#16181f';
+    ctx.textAlign = 'right'; ctx.textBaseline = 'middle';
+    ctx.fillText(dnFit(ctx, dnItems[i], r * 0.6), r - rim - r * 0.07, 0);
+    ctx.restore();
+  }
+  // rim with pegs
+  ctx.beginPath(); ctx.arc(0, 0, r - rim / 2, 0, TAU); ctx.lineWidth = rim; ctx.strokeStyle = '#f3ede4'; ctx.stroke();
+  for(let i = 0; i < n; i++){
+    const a = -Math.PI / 2 + i * seg;
+    ctx.beginPath(); ctx.arc(Math.cos(a) * (r - rim / 2), Math.sin(a) * (r - rim / 2), rim * 0.32, 0, TAU); ctx.fillStyle = '#b9a98f'; ctx.fill();
+  }
+  ctx.restore();
+}
+function dnTick(){
+  const i = dnIndexAt(DN.rot);
+  if(i === DN.lastIdx) return;
+  DN.lastIdx = i;
+  const p = $('.dnPointer'); p.classList.remove('flick'); void p.offsetWidth; p.classList.add('flick');
+  try{
+    const a = DN.audio, o = a.createOscillator(), g = a.createGain();
+    o.type = 'triangle'; o.frequency.value = 1300; g.gain.setValueAtTime(0.05, a.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, a.currentTime + 0.04);
+    o.connect(g).connect(a.destination); o.start(); o.stop(a.currentTime + 0.05);
+  }catch(e){}
+}
+function dnSpin(){
+  if(DN.spinning) return;
+  const n = dnItems.length;
+  if(n < 2){ toast('Add at least two meals to spin', true); return; }
+  try{ DN.audio = DN.audio || new (window.AudioContext || window.webkitAudioContext)(); DN.audio.resume(); }catch(e){}
+  const seg = TAU / n, pick = Math.floor(Math.random() * n);
+  const land = pick * seg + seg / 2 + (Math.random() - 0.5) * seg * 0.7; // somewhere inside the slice, never on a line
+  const delta = ((-land - DN.rot) % TAU + TAU) % TAU;
+  const from = DN.rot, to = from + delta + TAU * (5 + Math.floor(Math.random() * 3)), dur = 4800 + Math.random() * 1400, t0 = performance.now();
+  DN.spinning = true; DN.win = -1; DN.lastIdx = dnIndexAt(from);
+  $('#dnSpin').classList.add('busy'); $('#dnResult').classList.remove('show'); $('#dnPick').textContent = 'Spinning…';
+  $('#dnResult').style.removeProperty('--dn');
+  const ease = t => 1 - Math.pow(1 - t, 4);
+  const frame = now => {
+    const t = Math.min(1, (now - t0) / dur);
+    DN.rot = from + (to - from) * ease(t); dnDraw(); dnTick();
+    if(t < 1) requestAnimationFrame(frame); else dnDone(pick);
+  };
+  requestAnimationFrame(frame);
+}
+function dnDone(i){
+  DN.spinning = false; DN.rot %= TAU; DN.win = i; dnDraw();
+  $('#dnSpin').classList.remove('busy');
+  const name = dnItems[i];
+  $('#dnPick').textContent = name;
+  const res = $('#dnResult'); res.style.setProperty('--dn', dnColour(i, dnItems.length)); res.classList.add('show');
+  if(navigator.vibrate) try{ navigator.vibrate(40); }catch(e){}
+  ls.set('home.dinner.last', {name, at: Date.now()});
+  renderDinnerTile(); dnRenderList();
+}
+function dnRenderList(){
+  const box = $('#dnList'); box.innerHTML = '';
+  const n = dnItems.length;
+  dnItems.forEach((name, i) => {
+    const del = h('button', {class: 'dnDel', 'aria-label': 'Remove ' + name, html: '<svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>'});
+    del.onclick = () => {
+      if(DN.spinning) return;
+      dnItems.splice(i, 1); dnSave(); DN.win = -1; dnAfterChange();
+    };
+    box.appendChild(h('div', {class: 'dnItem' + (DN.win === i ? ' win' : '')}, h('i', {style: `background:${dnColour(i, n)}`}), h('span', null, name), del));
+  });
+  if(!n) box.appendChild(h('div', {class: 'dnEmpty'}, 'No meals yet. Add a few above.'));
+  $('#dnCount').textContent = n === 1 ? '1 meal' : `${n} meals`;
+}
+function dnAfterChange(){ DN.lastIdx = -1; dnDraw(); dnRenderList(); renderDinnerTile(); }
+// Home tiles: split into pages of three that you swipe between, with dots underneath.
+function buildTilePages(){
+  const box = $('#tiles'), tiles = $$('.tile', box);
+  box.innerHTML = '';
+  for(let i = 0; i < tiles.length; i += 3){ const pg = h('div', {class: 'tPage'}); tiles.slice(i, i + 3).forEach(t => pg.appendChild(t)); box.appendChild(pg); }
+  const dots = $('#tDots'), n = box.children.length;
+  dots.innerHTML = ''; dots.hidden = n < 2;
+  for(let i = 0; i < n; i++){ const d = h('button', {class: 'tDot', 'aria-label': `Page ${i + 1}`}); d.onclick = () => tilePage(i); dots.appendChild(d); }
+  const sync = () => { const i = Math.round(box.scrollLeft / Math.max(1, box.clientWidth)); $$('.tDot').forEach((d, k) => d.classList.toggle('on', k === i)); };
+  box.addEventListener('scroll', sync, {passive: true}); sync();
+}
+function tilePage(i, instant){ const box = $('#tiles'); box.scrollTo({left: i * box.clientWidth, behavior: instant ? 'auto' : 'smooth'}); }
+function renderDinnerTile(){
+  const t = $('#tDinner'); if(!t) return;
+  const last = ls.get('home.dinner.last', null), today = last && new Date(last.at).toDateString() === new Date().toDateString();
+  t.textContent = today ? `Tonight: ${last.name}` : dnItems.length ? `${dnItems.length} meals` : 'Add some meals';
+}
+function dnInit(){
+  $('#dnSpin').onclick = dnSpin;
+  $('#dnCanvas').onclick = dnSpin;
+  $('#dnAdd').onsubmit = e => {
+    e.preventDefault();
+    const inp = $('#dnInput'), v = inp.value.trim().replace(/\s+/g, ' ');
+    if(!v) return;
+    if(dnItems.some(x => x.toLowerCase() === v.toLowerCase())){ toast(`${v} is already on the wheel`, true); return; }
+    if(dnItems.length >= 24){ toast('The wheel holds up to 24 meals', true); return; }
+    if(DN.spinning) return;
+    dnItems.push(v); dnSave(); inp.value = ''; DN.win = -1; dnAfterChange();
+  };
+  $('#dnReset').onclick = () => {
+    if(DN.spinning) return;
+    if(Date.now() - DN.resetArm > 3000){ DN.resetArm = Date.now(); toast('Tap again to reset the list'); return; }
+    DN.resetArm = 0; dnItems = DN_DEFAULT.slice(); dnSave(); DN.win = -1; dnAfterChange(); toast('Back to the default meals');
+  };
+  new ResizeObserver(() => dnDraw()).observe($('#dnWheel'));
+  dnRenderList(); renderDinnerTile();
+}
 function seekAt(e){ const r = $('#pProg').getBoundingClientRect(); return clamp((e.clientX - r.left) / r.width, 0, 1) * SP.state.item.duration_ms; }
 
 // Album colours: sample the art on a canvas (Spotify's image server allows it).
@@ -1972,7 +2121,7 @@ function goIdle(){
   if(view !== 'home') go('home');
   showAmbient();
 }
-function showAmbient(){ renderAmbient(); nudgeAmbient(); $('#ambient').classList.add('show', 'block'); LYR.ambient = ''; if(lyrIdleOn() && SP.state && SP.state.item && LYR.key !== SP.state.item.id) lyrLoad(); lyrTick(true); }
+function showAmbient(){ tilePage(0, true); renderAmbient(); nudgeAmbient(); $('#ambient').classList.add('show', 'block'); LYR.ambient = ''; if(lyrIdleOn() && SP.state && SP.state.item && LYR.key !== SP.state.item.id) lyrLoad(); lyrTick(true); }
 function hideAmbient(){ const a = $('#ambient'); a.classList.remove('show'); setTimeout(() => a.classList.remove('block'), 350); }
 function wakeUp(){
   if($('#ambient').classList.contains('show')) hideAmbient();
@@ -2336,6 +2485,7 @@ function demoCalApi(action, data){
 applyBg();
 makeCard('curtain'); makeCard('strip'); makeCard('usb');
 buildFx(); $$('#lTabs button').forEach(b => { b.onclick = () => showLightsTab(b.dataset.t); }); showLightsTab(ls.get('home.lightsTab', 'scenes')); buildScenes(); renderAlexa(); axReset();
+dnInit(); buildTilePages();
 $('#pLyrics').onclick = () => lyrOpen(!LYR.open);
 $('#lyrClose').onclick = () => lyrOpen(false);
 ['wheel', 'touchmove', 'pointerdown'].forEach(ev => $('#lyrList').addEventListener(ev, () => { LYR.userScroll = Date.now(); }, {passive: true}));

@@ -11,7 +11,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700&family=Figtree:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="home.css?v=16">
+<link rel="stylesheet" href="home.css?v=18">
 </head>
 <body data-view="home">
 <div class="bgImg" aria-hidden="true"></div><div class="bgShade" aria-hidden="true"></div>
@@ -39,7 +39,7 @@
 
     <div class="hCenter">
       <div class="greetCard glass"><div class="gSmall" id="greet">Good evening,</div><div class="gName" id="gName"></div></div>
-      <div class="tiles">
+      <div class="tilesWrap"><div class="tiles" id="tiles">
         <button class="tile glass" data-go="lights">
           <span class="tIcon"><svg viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.5 10.9c.6.5 1 1.2 1 2V17h5v-1.1c0-.8.4-1.5 1-2A6 6 0 0 0 12 3z"/></svg></span>
           <b>Light control</b><small id="tLights"></small>
@@ -57,7 +57,12 @@
           <span class="tIcon"><svg viewBox="0 0 24 24"><rect x="6" y="3" width="12" height="18" rx="4.5"/><circle cx="12" cy="14.5" r="2.6"/><path d="M9.5 7.5h5"/></svg></span>
           <b>Alexa</b><small id="tAlexa"></small>
         </button>
+        <button class="tile glass" data-go="dinner">
+          <span class="tIcon"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18M3 12h18M5.6 5.6l12.8 12.8M18.4 5.6 5.6 18.4"/><circle cx="12" cy="12" r="2.2" style="fill:var(--warmfg)"/></svg></span>
+          <b>Dinner roulette</b><small id="tDinner"></small>
+        </button>
       </div>
+      <div class="tDots" id="tDots"></div></div>
       <button class="goodnight glass" id="gnBtn"><svg viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg><span id="gnText">Goodnight</span><small id="gnSub"></small></button>
     </div>
 
@@ -107,6 +112,30 @@
       <div class="tbRight"><button class="btn ghost sm" id="axEditBtn">Edit buttons</button></div>
     </header>
     <div class="axBody"><div class="axGrid" id="alexa"></div></div>
+  </section>
+
+  <!-- ============ DINNER ROULETTE ============ -->
+  <section class="view vDinner" data-view="dinner" hidden>
+    <header class="topbar">
+      <button class="back" data-back><svg viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></svg><span class="backLbl">Home</span></button>
+      <h1>Dinner roulette</h1>
+      <div class="tbRight"></div>
+    </header>
+    <div class="dnBody">
+      <div class="dnWheelWrap">
+        <div class="dnWheel" id="dnWheel">
+          <canvas id="dnCanvas"></canvas>
+          <div class="dnPointer"></div>
+          <button class="dnSpin" id="dnSpin">SPIN</button>
+        </div>
+      </div>
+      <div class="dnSide glass">
+        <div class="dnResult" id="dnResult"><small>Tonight's dinner</small><b id="dnPick">Spin the wheel</b></div>
+        <form class="dnAdd" id="dnAdd" autocomplete="off"><input class="field" id="dnInput" maxlength="28" placeholder="Add a meal…" enterkeyhint="done"><button class="btn sm" type="submit">Add</button></form>
+        <div class="dnList" id="dnList"></div>
+        <div class="dnFoot"><span id="dnCount"></span><button class="btn ghost sm" id="dnReset">Reset to defaults</button></div>
+      </div>
+    </div>
   </section>
 
   <!-- ============ MUSIC ============ -->
@@ -354,6 +383,6 @@
 </div>
 
 <div id="toast" role="status"></div>
-<script src="home.js?v=16"></script>
+<script src="home.js?v=18"></script>
 </body>
 </html>
